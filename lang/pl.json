@@ -10,5 +10,8 @@
   "MSF.Filter.radio": "Radio",
   "MSF.Filter.oldRecord": "Stara płyta",
   "MSF.Filter.deafened": "Ogłuszenie",
-  "MSF.Filter.slowMo": "Spowolnienie"
+  "MSF.Filter.slowMo": "Spowolnienie",
+  "MSF.Global": "Wszystko",
+  "MSF.GlobalHint": "Filtry dla wszystkich playlist naraz",
+  "MSF.FromGlobal": "Włączony dla wszystkiego (pasek na dole)"
 }
