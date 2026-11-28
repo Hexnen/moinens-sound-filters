@@ -623,7 +623,9 @@ class FilterRack extends GainNode {
     const timeout = new foundry.audio.AudioTimeout(Math.max(0, (pt - cur) / rate * 1000), { context: this.context });
     this.timeouts ??= new Set();
     this.timeouts.add(timeout);
-    const promise = timeout.complete.then(() => fn(sound)).catch(() => null)
+    // AudioTimeout#complete RESOLVES (not rejects) when cancelled: like Sound#schedule, check the flag,
+    // or a cancelled end-of-track fade-out runs at once and silences the track.
+    const promise = timeout.complete.then(() => (timeout.cancelled ? undefined : fn(sound))).catch(() => null)
       .finally(() => this.timeouts?.delete(timeout));
     promise.timeout = timeout;
     return promise;
