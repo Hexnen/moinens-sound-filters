@@ -1,0 +1,14 @@
+{
+  "MSF.Menu": "Filtry",
+  "MSF.DisableAll": "Wyłącz filtry",
+  "MSF.FromPlaylist": "Włączony na playliście",
+  "MSF.Filter.cave": "Jaskinia",
+  "MSF.Filter.cathedral": "Katedra",
+  "MSF.Filter.otherRoom": "Za ścianą",
+  "MSF.Filter.distant": "Z oddali",
+  "MSF.Filter.underwater": "Pod wodą",
+  "MSF.Filter.radio": "Radio",
+  "MSF.Filter.oldRecord": "Stara płyta",
+  "MSF.Filter.deafened": "Ogłuszenie",
+  "MSF.Filter.slowMo": "Spowolnienie"
+}

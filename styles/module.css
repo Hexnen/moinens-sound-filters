@@ -1,0 +1,18 @@
+.msf-badges { display: inline-flex; gap: 3px; margin-inline: 4px; flex: none; opacity: .85; font-size: 11px; }
+.msf-badges i { color: var(--color-warm-2, #ee9b3a); }
+
+/* "Filters >" anchor inside Foundry's context menu */
+#context-menu .msf-anchor { position: relative; }
+#context-menu .msf-anchor .msf-caret { position: absolute; left: 2px; top: 50%; transform: translateY(-50%); font-size: 10px; opacity: .7; }
+
+/* Flyout with the toggles (lives in <body>, positioned next to the anchor) */
+.msf-flyout { position: fixed; z-index: 10000; min-width: 190px; padding: 4px 0; }
+.msf-flyout ol { list-style: none; margin: 0; padding: 0; }
+.msf-flyout .msf-item {
+  display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap;
+  padding: var(--msf-item-padding, 4px 10px); line-height: var(--msf-item-line, 1.6);
+}
+.msf-flyout .msf-item:hover { background: rgba(255, 255, 255, .08); }
+.msf-flyout .msf-box { opacity: .55; }
+.msf-flyout .msf-on .msf-box { opacity: 1; color: var(--color-warm-2, #ee9b3a); }
+.msf-flyout .msf-inherited { cursor: default; opacity: .6; }

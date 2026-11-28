@@ -1,0 +1,14 @@
+{
+  "MSF.Menu": "Filters",
+  "MSF.DisableAll": "Disable filters",
+  "MSF.FromPlaylist": "Enabled on the playlist",
+  "MSF.Filter.cave": "Cave",
+  "MSF.Filter.cathedral": "Cathedral",
+  "MSF.Filter.otherRoom": "Other Room",
+  "MSF.Filter.distant": "Distant",
+  "MSF.Filter.underwater": "Underwater",
+  "MSF.Filter.radio": "Radio",
+  "MSF.Filter.oldRecord": "Old Record",
+  "MSF.Filter.deafened": "Deafened",
+  "MSF.Filter.slowMo": "Slow Motion"
+}
