@@ -1005,6 +1005,40 @@ function touchesOurFlags(change) {
   return !!change?.flags && (MODULE_ID in change.flags || `-=${MODULE_ID}` in change.flags);
 }
 
+/* -------------------------------------------- */
+/*  Sounds outside playlists (other modules)     */
+/* -------------------------------------------- */
+
+/** Racks on standalone Sounds that follow the bottom bar ("everything"). */
+const LOOSE_RACKS = new Set();
+
+/**
+ * Public API for other modules (e.g. SoundPads one-shots): make a standalone Sound follow the
+ * filters of the bottom bar. Call it after game.audio.create() and before play().
+ * The rack is removed when the Sound stops or ends.
+ * @param {foundry.audio.Sound} sound
+ * @returns {FilterRack|null}
+ */
+function attachGlobal(sound) {
+  if (!sound?.context || !Array.isArray(sound.effects)) return null;
+  const existing = getRack(sound);
+  if (existing) return existing;
+  const rack = new FilterRack(sound.context, { sound });
+  rack.setState({}, 0);
+  rack.setState(globalState(), 0);
+  sound.effects.push(rack);
+  LOOSE_RACKS.add(rack);
+  const done = () => {
+    LOOSE_RACKS.delete(rack);
+    const i = sound.effects.indexOf(rack);
+    if (i >= 0) sound.effects.splice(i, 1);
+    rack.destroy();
+  };
+  sound.addEventListener("stop", done, { once: true });
+  sound.addEventListener("end", done, { once: true });
+  return rack;
+}
+
 Hooks.once("init", () => {
   // Filters for everything (bottom bar of the Playlists tab). World scope = synced to all clients.
   game.settings.register(MODULE_ID, "global", {
@@ -1014,6 +1048,7 @@ Hooks.once("init", () => {
     default: {},
     onChange: () => {
       applyToAll();
+      for (const rack of LOOSE_RACKS) rack.setState(globalState());
       decorateAll();
       refreshFlyout();
     }
@@ -1034,7 +1069,10 @@ Hooks.once("init", () => {
     return sound;
   };
 
-  game.modules.get(MODULE_ID).api = { FilterRack, FILTERS, applyTo, effectiveState, clearFilters, setGlobal, FADE_SECONDS };
+  game.modules.get(MODULE_ID).api = {
+    FilterRack, FILTERS, applyTo, effectiveState, clearFilters, setGlobal, FADE_SECONDS,
+    attachGlobal, globalState
+  };
 });
 
 Hooks.on("getPlaylistContextOptions", (app, options) => {
