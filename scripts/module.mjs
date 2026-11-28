@@ -9,7 +9,15 @@
  */
 const MODULE_ID = "moinens-sound-filters";
 const FADE_SECONDS = 3;
-const SLOWMO_RATE = 0.72;
+const SLOWMO_RATE = 0.72;        // playback rate at 100 % intensity
+const INTENSITY_SECONDS = 0.6;   // glide when only the intensity of a running filter changes
+
+/** 0/false/undefined -> 0, true -> 1, numbers clamped to 0..1. */
+function amountOf(v) {
+  if (v === true) return 1;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
+}
 
 /** Menu order (also badge order). */
 const FILTERS = {
@@ -34,8 +42,10 @@ const nativeDisconnect = AudioNode.prototype.disconnect;
 const IR_SPECS = {
   cave: { seconds: 5, rt60: 4.2, damping: 0.85, predelay: 0.02,
     early: [[0.041, 0.6], [0.067, 0.45], [0.093, 0.4], [0.131, 0.3], [0.187, 0.25]] },
-  cathedral: { seconds: 7, rt60: 5.5, damping: 0.35, predelay: 0.06,
+  cathedral: { seconds: 5, rt60: 4.5, damping: 0.35, predelay: 0.06,
     early: [[0.071, 0.35], [0.113, 0.3], [0.162, 0.25], [0.231, 0.2]] },
+  hall: { seconds: 2.2, rt60: 1.8, damping: 0.5, predelay: 0.03,
+    early: [[0.05, 0.3], [0.09, 0.2]] },
   outdoor: { seconds: 2.5, rt60: 1.8, damping: 0.7, predelay: 0.03,
     early: [[0.092, 0.3], [0.171, 0.2], [0.26, 0.12]] },
   water: { seconds: 2, rt60: 1.6, damping: 0.95, predelay: 0.01,
@@ -142,7 +152,12 @@ class StageBuilder {
   mono() { return this.#keep(new GainNode(this.ctx, { gain: 1, channelCount: 1, channelCountMode: "explicit", channelInterpretation: "speakers" })); }
   biquad(type, frequency, Q = 0.7, gain = 0) { return this.#keep(new BiquadFilterNode(this.ctx, { type, frequency, Q, gain })); }
   delay(delayTime, maxDelayTime) { return this.#keep(new DelayNode(this.ctx, { delayTime, maxDelayTime })); }
-  conv(ir) { return this.#keep(new ConvolverNode(this.ctx, { buffer: getImpulse(this.ctx, ir) })); }
+  /** Mono in, stereo IR out: half the cost of a true-stereo convolution, no audible loss for a reverb send. */
+  conv(ir) {
+    return this.#keep(new ConvolverNode(this.ctx, {
+      buffer: getImpulse(this.ctx, ir), channelCount: 1, channelCountMode: "explicit", channelInterpretation: "speakers"
+    }));
+  }
   shaper(amount) { return this.#keep(new WaveShaperNode(this.ctx, { curve: driveCurve(amount), oversample: "2x" })); }
   comp(o) { return this.#keep(new DynamicsCompressorNode(this.ctx, o)); }
   osc(type, frequency) { return this.#source(new OscillatorNode(this.ctx, { type, frequency })); }
@@ -258,7 +273,7 @@ const STAGES = {
     build(b, input, out) {
       const lp = b.biquad("lowpass", 4500, 0.5);
       const warm = b.biquad("lowshelf", 200, 0.7, 3);
-      const conv = b.conv("cathedral");
+      const conv = b.conv("hall");
       const verb = b.g(0.4);
       const direct = b.g(0.55);
       b.link(input, lp); b.link(lp, warm);
@@ -378,24 +393,30 @@ class FilterRack extends GainNode {
 
   /**
    * Move to a filter state.
-   * @param {Record<string, boolean>} state
-   * @param {number} seconds  0 = jump
+   * @param {Record<string, number|boolean>} state  per filter: 0/false = off, 0..1 = intensity, true = 1
+   * @param {number} seconds  0 = jump (switching on/off uses this; an intensity change while on is quicker)
    */
   setState(state, seconds = FADE_SECONDS) {
     const prev = this.state ?? {};
+    const amounts = {};
     for (const [key, st] of Object.entries(this.stages)) {
-      const on = !!state[key];
-      if (this.state && (on === !!prev[key]) && seconds > 0) continue; // unchanged stage
-      this.#setBuilt(st, on, seconds);
+      const amt = amountOf(state[key]);
+      const was = amountOf(prev[key]);
+      amounts[key] = amt;
+      if (this.state && Math.abs(amt - was) < 1e-4 && seconds > 0) continue; // unchanged stage
+      // Switching on/off: the full fade. Only the intensity of a running filter: a short glide.
+      const secs = (seconds > 0 && amt > 0 && was > 0) ? INTENSITY_SECONDS : seconds;
+      this.#setBuilt(st, amt > 0, secs);
       // Dry follows a dB-linear curve: clarity comes and goes evenly to the ear
       // (a linear amplitude ramp brings the clean sound back within ~0.5 s).
-      this.#ramp(st.dry.gain, on ? st.def.dryOn : 1, seconds, "db");
-      this.#ramp(st.wet.gain, on ? 1 : 0, seconds, "power");
+      this.#ramp(st.dry.gain, 1 - amt * (1 - st.def.dryOn), secs, "db");
+      this.#ramp(st.wet.gain, amt, secs, "power");
+      if (key === "slowMo") this._rateSeconds = secs;
     }
-    this.state = { ...state };
-    const rate = state.slowMo ? SLOWMO_RATE : 1;
-    if (rate !== this.rate || seconds <= 0) {
-      this.#setRate(rate, seconds);
+    this.state = amounts;
+    const rate = 1 - amounts.slowMo * (1 - SLOWMO_RATE);
+    if (Math.abs(rate - this.rate) > 1e-4 || seconds <= 0) {
+      this.#setRate(rate, seconds <= 0 ? 0 : (this._rateSeconds ?? seconds));
     }
   }
 
@@ -656,15 +677,43 @@ function globalOn(key) {
   return !!globalState()[key];
 }
 
-/** Effective state of a PlaylistSound: global OR its playlist's flag OR its own flag. */
+/** Intensity (0..1) of a playlist's or sound's filters; default 100 %. */
+function docIntensity(doc) {
+  const v = doc?.getFlag?.(MODULE_ID, "intensity");
+  return v === undefined || v === null ? 1 : amountOf(v);
+}
+
+/** Intensity (0..1) of the bottom bar's filters. */
+function globalIntensity() {
+  try { return amountOf(game.settings.get(MODULE_ID, "globalIntensity") ?? 1); } catch { return 1; }
+}
+
+/** The bottom bar's state as per-filter amounts. */
+function globalAmounts() {
+  const g = globalState(), k = globalIntensity(), out = {};
+  for (const key of Object.keys(FILTERS)) out[key] = g[key] ? k : 0;
+  return out;
+}
+
+/**
+ * Effective state of a PlaylistSound: per filter, the strongest of its sources
+ * (bottom bar, its playlist, itself), each at that source's intensity.
+ */
 function effectiveState(ps) {
   const out = {};
-  for (const key of Object.keys(FILTERS)) out[key] = globalOn(key) || docFlag(ps, key) || docFlag(ps.parent, key);
+  const g = globalAmounts();
+  for (const key of Object.keys(FILTERS)) {
+    out[key] = Math.max(
+      g[key],
+      docFlag(ps.parent, key) ? docIntensity(ps.parent) : 0,
+      docFlag(ps, key) ? docIntensity(ps) : 0
+    );
+  }
   return out;
 }
 
 function sameState(a, b) {
-  return !!a && Object.keys(FILTERS).every(k => !!a[k] === !!b[k]);
+  return !!a && Object.keys(FILTERS).every(k => Math.abs(amountOf(a[k]) - amountOf(b[k])) < 1e-4);
 }
 
 function getRack(sound) {
@@ -787,7 +836,51 @@ function renderFlyoutItems(fly, doc, forSound) {
       + ` role="menuitemcheckbox" aria-checked="${checked}">`
       + `<i class="${box} fa-fw msf-box"></i><i class="${icon} fa-fw"></i><span>${filterName(key)}</span></li>`;
   });
-  fly.innerHTML = `<ol>${rows.join("")}</ol>`;
+  let list = fly.querySelector(":scope > ol");
+  if (!list) {
+    list = fly.ownerDocument.createElement("ol");
+    fly.prepend(list);
+    fly.append(intensityRow(fly.ownerDocument, docIntensity(doc)));
+  } else if (!fly.classList.contains("msf-dragging")) {
+    setIntensityRow(fly.querySelector(".msf-intensity"), docIntensity(doc));
+  }
+  list.innerHTML = rows.join("");
+}
+
+/** A labelled 5-100 % range slider (shared by the flyout and the bottom bar). */
+function intensityRow(ownerDoc, value) {
+  const row = ownerDoc.createElement("div");
+  row.className = "msf-intensity";
+  const label = game.i18n.localize("MSF.Intensity");
+  row.innerHTML = `<i class="fa-solid fa-gauge-high fa-fw" data-tooltip="${label}"></i>`
+    + `<input type="range" min="5" max="100" step="5" aria-label="${label}">`
+    + `<span class="msf-pct"></span>`;
+  setIntensityRow(row, value);
+  row.querySelector("input").addEventListener("input", ev => {
+    row.querySelector(".msf-pct").textContent = `${ev.target.value}%`;
+  });
+  return row;
+}
+
+function setIntensityRow(row, value) {
+  if (!row) return;
+  const pct = Math.round(amountOf(value) * 100);
+  row.querySelector("input").value = String(pct);
+  row.querySelector(".msf-pct").textContent = `${pct}%`;
+}
+
+/** Track dragging so re-renders and auto-hide leave the slider alone mid-drag. */
+function trackDrag(container, onDrag) {
+  const input = container.querySelector(".msf-intensity input");
+  input?.addEventListener("pointerdown", () => {
+    container.classList.add("msf-dragging");
+    onDrag?.(true);
+    const win = container.ownerDocument.defaultView;
+    win.addEventListener("pointerup", () => {
+      container.classList.remove("msf-dragging");
+      onDrag?.(false);
+    }, { once: true });
+  });
 }
 
 /** Copy the look of Foundry's context menu onto the flyout so it matches any theme. */
@@ -851,7 +944,11 @@ function showFlyout(anchor, target, resolveDoc, forSound) {
   openFlyout = state;
   const scheduleHide = () => {
     clearTimeout(state.hideTimer);
-    state.hideTimer = setTimeout(() => { if (openFlyout === state) closeFlyout(); }, 300);
+    state.hideTimer = setTimeout(() => {
+      if (openFlyout !== state) return;
+      if (fly.classList.contains("msf-dragging")) return scheduleHide(); // never close mid-drag
+      closeFlyout();
+    }, 300);
   };
   const cancelHide = () => clearTimeout(state.hideTimer);
   anchor.addEventListener("mouseleave", scheduleHide);
@@ -859,10 +956,19 @@ function showFlyout(anchor, target, resolveDoc, forSound) {
   fly.addEventListener("mouseleave", scheduleHide);
   fly.addEventListener("mouseenter", cancelHide);
   fly.addEventListener("contextmenu", ev => { ev.preventDefault(); ev.stopPropagation(); });
+  trackDrag(fly);
+  // Intensity: save when the slider is released (a single update, not one per pixel).
+  fly.querySelector(".msf-intensity input").addEventListener("change", async ev => {
+    const live = state.resolve();
+    if (!live) return closeFlyout();
+    try { await live.setFlag(MODULE_ID, "intensity", Number(ev.target.value) / 100); }
+    catch (err) { console.error(`${MODULE_ID} | intensity failed`, err); }
+  });
   fly.addEventListener("click", async ev => {
     // Keep the context menu open: Foundry closes it on any document click.
-    ev.preventDefault();
     ev.stopPropagation();
+    if (ev.target.closest(".msf-intensity")) return; // let the slider work normally
+    ev.preventDefault();
     const row = ev.target.closest(".msf-item");
     if (!row || row.classList.contains("msf-inherited")) return;
     const key = row.dataset.key;
@@ -942,11 +1048,20 @@ function badgeEl(doc, ownerDoc) {
 
 /** Bottom bar of the Playlists tab: filters for everything at once (GM only). */
 function renderGlobalBar(root) {
-  root.querySelectorAll(".msf-global-bar").forEach(e => e.remove());
+  if (root.querySelector(".msf-global.msf-dragging")) return; // don't yank the slider mid-drag
+  root.querySelectorAll(".msf-global").forEach(e => e.remove());
   if (!game.user.isGM) return;
   const state = globalState();
+  const wrap = root.ownerDocument.createElement("div");
+  wrap.className = "msf-global";
   const bar = root.ownerDocument.createElement("div");
   bar.className = "msf-global-bar";
+  wrap.append(bar, intensityRow(root.ownerDocument, globalIntensity()));
+  trackDrag(wrap);
+  wrap.querySelector(".msf-intensity input").addEventListener("change", ev => {
+    game.settings.set(MODULE_ID, "globalIntensity", Number(ev.target.value) / 100)
+      .catch(err => console.error(`${MODULE_ID} |`, err));
+  });
   const anyOn = Object.keys(FILTERS).some(k => state[k]);
   const clearLabel = game.i18n.localize("MSF.DisableAll");
   bar.innerHTML = `<i class="fa-solid fa-sliders msf-global-label" data-tooltip="${game.i18n.localize("MSF.GlobalHint")}"`
@@ -964,8 +1079,8 @@ function renderGlobalBar(root) {
     p.catch(err => console.error(`${MODULE_ID} |`, err));
   });
   const footer = root.querySelector(".directory-footer");
-  if (footer) footer.before(bar);
-  else root.append(bar);
+  if (footer) footer.before(wrap);
+  else root.append(wrap);
 }
 
 /** Badges next to names (walks the DOM once) and the bottom bar. */
@@ -1025,7 +1140,7 @@ function attachGlobal(sound) {
   if (existing) return existing;
   const rack = new FilterRack(sound.context, { sound });
   rack.setState({}, 0);
-  rack.setState(globalState(), 0);
+  rack.setState(globalAmounts(), 0);
   sound.effects.push(rack);
   LOOSE_RACKS.add(rack);
   const done = () => {
@@ -1041,17 +1156,24 @@ function attachGlobal(sound) {
 
 Hooks.once("init", () => {
   // Filters for everything (bottom bar of the Playlists tab). World scope = synced to all clients.
+  const onGlobalChange = () => {
+    applyToAll();
+    for (const rack of LOOSE_RACKS) rack.setState(globalAmounts());
+    decorateAll();
+    refreshFlyout();
+  };
   game.settings.register(MODULE_ID, "global", {
     scope: "world",
     config: false,
     type: Object,
     default: {},
-    onChange: () => {
-      applyToAll();
-      for (const rack of LOOSE_RACKS) rack.setState(globalState());
-      decorateAll();
-      refreshFlyout();
-    }
+    onChange: onGlobalChange
+  });
+  game.settings.register(MODULE_ID, "globalIntensity", {
+    scope: "world",
+    config: false,
+    type: new foundry.data.fields.NumberField({ min: 0, max: 1, initial: 1, nullable: false }),
+    onChange: onGlobalChange
   });
 
   // Attach a rack to every PlaylistSound's Sound at creation time; free the old one when replaced.

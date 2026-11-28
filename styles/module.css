@@ -26,11 +26,12 @@
 .msf-flyout .msf-inherited { cursor: default; opacity: .6; }
 
 /* Bottom bar of the Playlists tab: filters for everything */
-.msf-global-bar {
-  display: flex; align-items: center; gap: 2px; flex: none; flex-wrap: nowrap;
+.msf-global {
+  display: flex; flex-direction: column; flex: none; gap: 2px;
   padding: 4px 6px; margin: 4px 0 0;
   border-top: 1px solid var(--color-border, rgba(255, 255, 255, .15));
 }
+.msf-global-bar { display: flex; align-items: center; gap: 2px; flex-wrap: nowrap; }
 .msf-global-bar .msf-global-label { flex: none; width: 18px; text-align: center; opacity: .7; margin-right: auto; font-size: 12px; }
 .msf-global-bar .msf-global-btn {
   flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; margin: 0;
@@ -41,3 +42,12 @@
 .msf-global-bar .msf-global-btn.active { opacity: 1; color: var(--color-warm-2, #ee9b3a); border-color: var(--color-warm-2, #ee9b3a); box-shadow: 0 0 4px var(--color-warm-2, #ee9b3a); }
 .msf-global-bar .msf-global-clear { margin-left: 4px; }
 .msf-global-bar .msf-global-clear:disabled { opacity: .25; }
+
+/* Intensity slider (flyout + bottom bar) */
+.msf-intensity { display: flex; align-items: center; gap: 6px; }
+.msf-intensity input[type="range"] { flex: 1; min-width: 0; margin: 0; height: 16px; }
+.msf-intensity .msf-pct { flex: none; width: 3.2em; text-align: right; font-size: 11px; opacity: .8; font-variant-numeric: tabular-nums; }
+.msf-intensity > i { opacity: .7; }
+.msf-flyout .msf-intensity { padding: 6px 10px 4px; border-top: 1px solid var(--color-border, rgba(255, 255, 255, .15)); margin-top: 2px; }
+.msf-global .msf-intensity { padding: 0 2px 0 0; }
+.msf-global .msf-intensity > i { width: 18px; text-align: center; font-size: 12px; }

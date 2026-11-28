@@ -2,7 +2,7 @@
   "id": "moinens-sound-filters",
   "title": "Moinen's Sound Filters",
   "description": "Filtry dźwięku dla playlist (Jaskinia, Katedra, Za ścianą, Z oddali, Pod wodą, Radio, Stara płyta, Ogłuszenie, Spowolnienie) w podmenu Filtry i na pasku „dla wszystkiego”, z płynnym przejściem 3 s.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "compatibility": { "minimum": "14", "verified": "14" },
   "authors": [{ "name": "Moinen" }],
   "esmodules": ["scripts/module.mjs"],
@@ -13,6 +13,6 @@
   ],
   "url": "https://github.com/Hexnen/moinens-sound-filters",
   "manifest": "https://github.com/Hexnen/moinens-sound-filters/releases/latest/download/module.json",
-  "download": "https://github.com/Hexnen/moinens-sound-filters/releases/download/v0.6.0/module.zip",
+  "download": "https://github.com/Hexnen/moinens-sound-filters/releases/download/v0.7.0/module.zip",
   "bugs": "https://github.com/Hexnen/moinens-sound-filters/issues"
 }

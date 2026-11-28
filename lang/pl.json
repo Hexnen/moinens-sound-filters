@@ -13,5 +13,6 @@
   "MSF.Filter.slowMo": "Spowolnienie",
   "MSF.Global": "Wszystko",
   "MSF.GlobalHint": "Filtry dla wszystkich playlist naraz",
-  "MSF.FromGlobal": "Włączony dla wszystkiego (pasek na dole)"
+  "MSF.FromGlobal": "Włączony dla wszystkiego (pasek na dole)",
+  "MSF.Intensity": "Intensywność"
 }
