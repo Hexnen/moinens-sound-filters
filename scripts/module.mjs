@@ -631,6 +631,19 @@ class FilterRack extends GainNode {
     return promise;
   }
 
+  /** Wall-clock seconds needed to play `trackSeconds` more of the track at the current rate ramp. */
+  #wallSecondsFor(trackSeconds) {
+    const c = this.clock;
+    const now = this.context.currentTime;
+    const rEnd = Math.max(0.05, c?.r1 ?? this.rate);
+    if (!c || now >= c.t1) return trackSeconds / rEnd;
+    const rNow = Math.max(0.05, this.#rateAt(now));
+    const rampWall = c.t1 - now;
+    const rampTrack = rampWall * (rNow + rEnd) / 2;
+    if (trackSeconds <= rampTrack) return trackSeconds / ((rNow + rEnd) / 2);
+    return rampWall + (trackSeconds - rampTrack) / rEnd;
+  }
+
   #cancelTimeouts() {
     for (const t of this.timeouts ?? []) t.cancel();
     this.timeouts?.clear();
@@ -639,6 +652,19 @@ class FilterRack extends GainNode {
   #rescheduleFadeOut() {
     const doc = this.doc;
     if (!doc?.playing || doc.repeat || doc.sound !== this.sound) return;
+    // Already inside the end fade-out: re-fading with the full length would end the track at
+    // a still-audible level. Fade from where we are so silence lands exactly on the last sample.
+    const sound = this.sound;
+    const fadeSec = (doc.fadeDuration ?? 0) / 1000;
+    const pos = sound.currentTime;
+    const left = Number.isFinite(sound.duration) && Number.isFinite(pos) ? sound.duration - pos : Infinity;
+    if (fadeSec > 0 && left < fadeSec) {
+      try {
+        doc._cancelFadeOut?.();
+        sound.fade(0, { duration: Math.max(50, this.#wallSecondsFor(left) * 1000) });
+      } catch (err) { console.warn(`${MODULE_ID} | fade-out reschedule failed`, err); }
+      return;
+    }
     try { doc._scheduleFadeOut(); } catch (err) { console.warn(`${MODULE_ID} | fade-out reschedule failed`, err); }
   }
 }
