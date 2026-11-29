@@ -786,11 +786,62 @@ function destroyRackOf(ps) {
   if (rack && !rack.destroyed) rack.destroy();
 }
 
+/*
+ * The "global" setting is one world value: every write replaces the whole object.
+ * Two GMs writing it from their own (stale) copies lose each other's toggles, so all
+ * writes are operations run by ONE executor (the active GM), one at a time, each on a
+ * fresh read. Operations are idempotent ("set key to X", "clear"), so a repeat is harmless.
+ */
+const GLOBAL_QUERY = `${MODULE_ID}.globalOp`;
+const GLOBAL_QUERY_TIMEOUT = 5000;
+let globalQueue = Promise.resolve();
+
+/** Pure: the next "global" value after an operation ({clear:true} or {key, on}). */
+function applyGlobalOp(current, op) {
+  if (op?.clear) return {};
+  const next = { ...(current ?? {}) };
+  if (!(op?.key in FILTERS)) return next;
+  if (op.on) next[op.key] = true;
+  else delete next[op.key];
+  return next;
+}
+
+/** Run an operation here: queued behind this page's earlier ones, on a fresh read. */
+function runGlobalOp(op) {
+  const run = async () => {
+    const current = globalState();
+    const next = applyGlobalOp(current, op);
+    const same = Object.keys(FILTERS).every(k => !!current[k] === !!next[k]);
+    if (same && Object.keys(current).length === Object.keys(next).length) return next;
+    await game.settings.set(MODULE_ID, "global", next);
+    return next;
+  };
+  const p = globalQueue.then(run, run);
+  globalQueue = p.catch(() => {});
+  return p;
+}
+
+/** Send an operation to the executor (the active GM); run it here when that is us. */
+async function globalOp(op) {
+  const gm = game.users?.activeGM;
+  if (!gm || gm.isSelf) return runGlobalOp(op);
+  try {
+    return await gm.query(GLOBAL_QUERY, op, { timeout: GLOBAL_QUERY_TIMEOUT });
+  } catch (err) {
+    // Executor unreachable: write ourselves (still a fresh read; the op is idempotent).
+    console.warn(`${MODULE_ID} | global op via active GM failed, writing locally`, err);
+    return runGlobalOp(op);
+  }
+}
+
+/** Set one bottom-bar filter to the intended value (never "toggle what I read"). */
 async function setGlobal(key, on) {
-  const next = { ...globalState() };
-  if (on) next[key] = true;
-  else delete next[key];
-  return game.settings.set(MODULE_ID, "global", next);
+  return globalOp({ key, on: !!on });
+}
+
+/** Turn every bottom-bar filter off. */
+async function clearGlobal() {
+  return globalOp({ clear: true });
 }
 
 function flagDeletion(keys) {
@@ -1003,10 +1054,14 @@ function showFlyout(anchor, target, resolveDoc, forSound) {
     if (state.busy.has(key)) return; // a double click must not lose the second toggle state
     const live = state.resolve();
     if (!live) return closeFlyout();
+    // Intended value = the opposite of what this row shows (a fresh read may already
+    // carry another GM's change; toggling that would silently undo it).
+    const want = !row.classList.contains("msf-on");
     state.busy.add(key);
     try {
-      if (docFlag(live, key)) await live.unsetFlag(MODULE_ID, key);
-      else await live.setFlag(MODULE_ID, key, true);
+      const has = docFlag(live, key);
+      if (has && !want) await live.unsetFlag(MODULE_ID, key);
+      else if (!has && want) await live.setFlag(MODULE_ID, key, true);
     } catch (err) {
       console.error(`${MODULE_ID} | toggle failed`, err);
     } finally {
@@ -1103,7 +1158,10 @@ function renderGlobalBar(root) {
     const btn = ev.target.closest("button");
     if (!btn || btn.disabled) return;
     ev.preventDefault();
-    const p = btn.dataset.clear ? game.settings.set(MODULE_ID, "global", {}) : setGlobal(btn.dataset.key, !globalOn(btn.dataset.key));
+    // Intended value = the opposite of what this button shows, not of a fresh read
+    // (another GM may have changed it since; toggling that would undo their change).
+    const p = btn.dataset.clear ? clearGlobal()
+      : setGlobal(btn.dataset.key, btn.getAttribute("aria-pressed") !== "true");
     p.catch(err => console.error(`${MODULE_ID} |`, err));
   });
   const footer = root.querySelector(".directory-footer");
@@ -1203,6 +1261,11 @@ Hooks.once("init", () => {
     type: new foundry.data.fields.NumberField({ min: 0, max: 1, initial: 1, nullable: false }),
     onChange: onGlobalChange
   });
+  // The active GM is the one executor of "global" writes (see globalOp).
+  CONFIG.queries[GLOBAL_QUERY] = async (op, { user } = {}) => {
+    if (!user?.isGM) throw new Error("Only a GM may change the global filters");
+    return runGlobalOp(op);
+  };
 
   // Attach a rack to every PlaylistSound's Sound at creation time; free the old one when replaced.
   const PS = CONFIG.PlaylistSound.documentClass;
@@ -1220,7 +1283,7 @@ Hooks.once("init", () => {
   };
 
   game.modules.get(MODULE_ID).api = {
-    FilterRack, FILTERS, applyTo, effectiveState, clearFilters, setGlobal, FADE_SECONDS,
+    FilterRack, FILTERS, applyTo, effectiveState, clearFilters, setGlobal, clearGlobal, FADE_SECONDS,
     attachGlobal, globalState
   };
 });
