@@ -696,9 +696,18 @@ function ownFilters(doc) {
   return Object.keys(FILTERS).filter(k => docFlag(doc, k));
 }
 
+/**
+ * The one place this module reads its settings (cleanup C6; S9 `settings.get` of
+ * dev-shared/sync-primitives.md replaces it): an exception (e.g. before the setting is
+ * registered) gives `fallback`.
+ */
+function readSetting(key, fallback) {
+  try { return game.settings.get(MODULE_ID, key); } catch { return fallback; }
+}
+
 /** World-wide filters from the bottom bar (apply to every playlist sound). */
 function globalState() {
-  try { return game.settings.get(MODULE_ID, "global") ?? {}; } catch { return {}; }
+  return readSetting("global", {}) ?? {};
 }
 
 function globalOn(key) {
@@ -713,7 +722,7 @@ function docIntensity(doc) {
 
 /** Intensity (0..1) of the bottom bar's filters. */
 function globalIntensity() {
-  try { return amountOf(game.settings.get(MODULE_ID, "globalIntensity") ?? 1); } catch { return 1; }
+  return amountOf(readSetting("globalIntensity", 1) ?? 1);
 }
 
 /** The bottom bar's state as per-filter amounts. */
