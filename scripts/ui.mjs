@@ -24,7 +24,8 @@ let openFlyout = null;
 
 function closeFlyout() {
   if (!openFlyout) return;
-  clearInterval(openFlyout.watch);
+  openFlyout.watch?.disconnect();
+  openFlyout.listeners?.abort();
   clearTimeout(openFlyout.hideTimer);
   try { openFlyout.el.hidePopover?.(); } catch { /* not shown */ }
   openFlyout.el.remove();
@@ -150,7 +151,7 @@ function showFlyout(anchor, target, resolveDoc, forSound) {
   positionFlyout(fly, anchor);
 
   const state = { el: fly, anchor, forSound, hideTimer: null, watch: null, busy: new Set(),
-    resolve: () => resolveDoc(target) };
+    listeners: new AbortController(), resolve: () => resolveDoc(target) };
   openFlyout = state;
   const scheduleHide = () => {
     clearTimeout(state.hideTimer);
@@ -161,8 +162,10 @@ function showFlyout(anchor, target, resolveDoc, forSound) {
     }, 300);
   };
   const cancelHide = () => clearTimeout(state.hideTimer);
-  anchor.addEventListener("mouseleave", scheduleHide);
-  anchor.addEventListener("mouseenter", cancelHide);
+  // Anchor listeners live only as long as this flyout (aborted in closeFlyout).
+  const { signal } = state.listeners;
+  anchor.addEventListener("mouseleave", scheduleHide, { signal });
+  anchor.addEventListener("mouseenter", cancelHide, { signal });
   fly.addEventListener("mouseleave", scheduleHide);
   fly.addEventListener("mouseenter", cancelHide);
   fly.addEventListener("contextmenu", ev => { ev.preventDefault(); ev.stopPropagation(); });
@@ -200,8 +203,12 @@ function showFlyout(anchor, target, resolveDoc, forSound) {
     }
     if (openFlyout === state) refreshFlyout();
   });
-  // Tear down together with the context menu.
-  state.watch = setInterval(() => { if (!anchor.isConnected) closeFlyout(); }, 100);
+  // Tear down together with the context menu (MSF-4): a DOM observer instead of a 100 ms poll.
+  // Foundry removes the menu (or a re-render replaces an ancestor) -> the anchor leaves the
+  // document -> close. Disconnected in closeFlyout, so nothing outlives the flyout.
+  state.watch = new MutationObserver(() => { if (!anchor.isConnected) closeFlyout(); });
+  state.watch.observe(ownerDoc.body, { childList: true, subtree: true });
+  if (!anchor.isConnected) closeFlyout();
 }
 
 /** Wire the "Filters" entry's element (called right after Foundry assigns it). */
