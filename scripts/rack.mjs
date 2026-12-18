@@ -82,6 +82,9 @@ class FilterRack extends GainNode {
     // A Sound that outlives its rack (a looping bed played again) must not be slowed by this rack's old rate.
     for (const [type, fn] of this._soundListeners ?? []) this.sound.removeEventListener(type, fn);
     this._soundListeners = null;
+    // The currentTime / schedule overrides stay on the Sound: at rate 1 with no clock they defer to the native ones.
+    this.rate = 1;
+    this.clock = null;
     clearInterval(this._rateTimer);
     try { nativeDisconnect.call(this.out); } catch { /* ignore */ }
     this.destroyed = true;
