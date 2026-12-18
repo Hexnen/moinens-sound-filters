@@ -79,6 +79,9 @@ class FilterRack extends GainNode {
       st.built = null;
     }
     this.#cancelTimeouts();
+    // A Sound that outlives its rack (a looping bed played again) must not be slowed by this rack's old rate.
+    for (const [type, fn] of this._soundListeners ?? []) this.sound.removeEventListener(type, fn);
+    this._soundListeners = null;
     clearInterval(this._rateTimer);
     try { nativeDisconnect.call(this.out); } catch { /* ignore */ }
     this.destroyed = true;
@@ -185,13 +188,16 @@ class FilterRack extends GainNode {
       if (rack.#isNormalSpeed()) return nativeSchedule.call(this, fn, playbackTime);
       return rack.#schedule(fn, playbackTime);
     };
-    sound.addEventListener("play", () => {
-      this.#resetClock();
-      this.#applySourceRate(0);
-      if (!this.#isNormalSpeed()) this.#rescheduleFadeOut();
-    });
-    sound.addEventListener("stop", () => this.#cancelTimeouts());
-    sound.addEventListener("end", () => this.#cancelTimeouts());
+    this._soundListeners = [
+      ["play", () => {
+        this.#resetClock();
+        this.#applySourceRate(0);
+        if (!this.#isNormalSpeed()) this.#rescheduleFadeOut();
+      }],
+      ["stop", () => this.#cancelTimeouts()],
+      ["end", () => this.#cancelTimeouts()]
+    ];
+    for (const [type, fn] of this._soundListeners) sound.addEventListener(type, fn);
   }
 
   #isNormalSpeed() {
